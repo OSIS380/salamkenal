@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard Monitoring Lab</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0f172a; color: #f1f5f9; font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    padding: 24px;
+  }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  .room-box { display: flex; gap: 8px; align-items: center; }
+  input {
+    padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b;
+    color: #f1f5f9; font-size: 13px;
+  }
+  button {
+    padding: 9px 16px; border: none; border-radius: 8px; background: #3b82f6; color: white;
+    font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  .link-box {
+    background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px;
+    font-size: 13px; margin-bottom: 22px; color: #cbd5e1; word-break: break-all;
+  }
+  .link-box b { color: #60a5fa; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px;
+  }
+  .tile {
+    background: #1e293b; border-radius: 12px; overflow: hidden; border: 1px solid #334155;
+    position: relative;
+  }
+  video { width: 100%; display: block; background: #000; aspect-ratio: 16/9; object-fit: cover; }
+  .label {
+    position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.65); padding: 4px 10px;
+    border-radius: 6px; font-size: 12px; display: flex; align-items: center; gap: 6px;
+  }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .empty { color: #64748b; font-size: 14px; grid-column: 1/-1; text-align: center; padding: 60px 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🖥️ Dashboard Monitoring Lab</h1>
+  <div class="room-box">
+    <input id="roomInput" placeholder="kode-ruangan" value="">
+    <button id="startBtn">Mulai Pantau</button>
+  </div>
+</header>
+
+<div class="link-box" id="linkBox" style="display:none;"></div>
+
+<div class="grid" id="grid">
+  <div class="empty">Masukkan kode ruangan lalu klik "Mulai Pantau" untuk menghasilkan link yang dibagikan ke komputer lab.</div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+  const roomInput = document.getElementById('roomInput');
+  const startBtn = document.getElementById('startBtn');
+  const grid = document.getElementById('grid');
+  const linkBox = document.getElementById('linkBox');
+
+  roomInput.value = 'lab-' + Math.random().toString(36).slice(2,7);
+
+  let peer = null;
+
+  startBtn.onclick = () => {
+    const room = (roomInput.value || 'default-room').trim();
+    if (peer) peer.destroy();
+    grid.innerHTML = '';
+
+    const deviceUrl = location.href.replace('monitor.html', 'device.html') + '?room=' + encodeURIComponent(room);
+    linkBox.style.display = 'block';
+    linkBox.innerHTML = 'Bagikan link ini ke tiap komputer lab (buka di browser masing-masing):<br><b>' + deviceUrl + '</b>';
+
+    peer = new Peer('monitor-' + room);
+
+    peer.on('open', id => {
+      grid.innerHTML = '<div class="empty">Menunggu device terhubung...</div>';
+    });
+
+    peer.on('call', incomingCall => {
+      incomingCall.answer(); // monitor tidak mengirim stream balik, hanya menerima
+      incomingCall.on('stream', remoteStream => {
+        const emptyMsg = grid.querySelector('.empty');
+        if (emptyMsg) emptyMsg.remove();
+
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        const name = (incomingCall.metadata && incomingCall.metadata.name) || 'Device';
+        tile.innerHTML = `<video autoplay playsinline></video>
+          <div class="label"><span class="live-dot"></span>${name}</div>`;
+        tile.querySelector('video').srcObject = remoteStream;
+        grid.appendChild(tile);
+
+        incomingCall.on('close', () => tile.remove());
+      });
+    });
+
+    peer.on('error', err => {
+      console.error(err);
+    });
+  };
+</script>
+</body>
+</html>

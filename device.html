@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sesi Monitoring Keamanan Lab</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #0f172a; color: #f1f5f9; font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    padding: 20px;
+  }
+  .card {
+    background: #1e293b; border-radius: 16px; padding: 32px; max-width: 480px; width: 100%;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  .sub { color: #94a3b8; font-size: 14px; margin-bottom: 20px; }
+  .info-box {
+    background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px;
+    font-size: 13px; color: #cbd5e1; margin-bottom: 20px; line-height: 1.6;
+  }
+  .info-box b { color: #f1f5f9; }
+  label { display: block; font-size: 13px; margin-bottom: 6px; color: #94a3b8; }
+  input {
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155;
+    background: #0f172a; color: #f1f5f9; margin-bottom: 16px; font-size: 14px;
+  }
+  button {
+    width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px;
+    font-weight: 600; cursor: pointer; transition: opacity .2s;
+  }
+  #consentBtn { background: #22c55e; color: #052e16; }
+  #consentBtn:hover { opacity: .9; }
+  #stopBtn { background: #ef4444; color: #450a0a; margin-top: 10px; display: none; }
+
+  .status-badge {
+    display: none; align-items: center; gap: 8px; background: #7f1d1d; color: #fecaca;
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; margin-bottom: 16px;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  video { width: 100%; border-radius: 10px; margin-top: 14px; display: none; background: #000; border: 2px solid #ef4444; }
+  .conn { font-size: 12px; color: #64748b; margin-top: 10px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🔒 Sesi Monitoring Keamanan Lab</h1>
+  <div class="sub">Komputer ini bagian dari sistem pengawasan keamanan lab.</div>
+
+  <div class="info-box">
+    <b>Yang perlu Anda tahu:</b><br>
+    • Dengan menekan tombol di bawah, kamera perangkat ini akan diaktifkan dan gambarnya dapat dilihat oleh pengawas lab secara langsung.<br>
+    • Sesi ini <b>hanya aktif setelah Anda setuju</b> dan bisa dihentikan kapan saja lewat tombol "Hentikan".<br>
+    • Selama aktif, akan selalu ada indikator merah berkedip di layar ini.
+  </div>
+
+  <div class="status-badge" id="statusBadge"><span class="dot"></span> KAMERA AKTIF — SEDANG DIPANTAU</div>
+
+  <label for="nama">Nama/label komputer (misal: PC-12, Lab A)</label>
+  <input type="text" id="nama" placeholder="PC-01" value="PC-01">
+
+  <button id="consentBtn">✅ Setuju & Mulai Sesi Monitoring</button>
+  <button id="stopBtn">⛔ Hentikan Sesi</button>
+
+  <video id="localVideo" autoplay muted playsinline></video>
+  <div class="conn" id="connInfo"></div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const room = params.get('room') || 'default-room';
+
+  const consentBtn = document.getElementById('consentBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const statusBadge = document.getElementById('statusBadge');
+  const localVideo = document.getElementById('localVideo');
+  const connInfo = document.getElementById('connInfo');
+  const namaInput = document.getElementById('nama');
+
+  let stream = null;
+  let peer = null;
+  let call = null;
+
+  consentBtn.onclick = async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    } catch (e) {
+      alert('Akses kamera ditolak atau tidak tersedia: ' + e.message);
+      return;
+    }
+
+    localVideo.srcObject = stream;
+    localVideo.style.display = 'block';
+    statusBadge.style.display = 'flex';
+    consentBtn.style.display = 'none';
+    stopBtn.style.display = 'block';
+
+    const deviceName = (namaInput.value || 'PC').trim().replace(/[^a-zA-Z0-9-_]/g, '');
+    const peerId = 'device-' + room + '-' + deviceName + '-' + Math.floor(Math.random()*1000);
+
+    peer = new Peer(peerId);
+    peer.on('open', id => {
+      connInfo.textContent = 'Terhubung sebagai: ' + id;
+      // Panggil monitor
+      const monitorId = 'monitor-' + room;
+      call = peer.call(monitorId, stream, { metadata: { name: deviceName } });
+    });
+    peer.on('error', err => {
+      connInfo.textContent = 'Menunggu monitor terhubung... (' + err.type + ')';
+      // retry sederhana
+      setTimeout(() => {
+        if (peer && !peer.destroyed) {
+          const monitorId = 'monitor-' + room;
+          call = peer.call(monitorId, stream, { metadata: { name: deviceName } });
+        }
+      }, 3000);
+    });
+  };
+
+  stopBtn.onclick = () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (call) call.close();
+    if (peer) peer.destroy();
+    localVideo.style.display = 'none';
+    statusBadge.style.display = 'none';
+    stopBtn.style.display = 'none';
+    consentBtn.style.display = 'block';
+    connInfo.textContent = 'Sesi dihentikan.';
+  };
+</script>
+</body>
+</html>
